@@ -1,0 +1,29 @@
+# The TARS LiteLLM gateway.
+#
+# Models are not listed here: they are added and edited in LiteLLM's Admin UI
+# (stored in its database), provider keys as its Credentials. TARS's own settings
+# for a model (display name, thinking policy, ...) go in its model_info.tars block,
+# which callers such as pwc_tars read through GET /model/info.
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
+  # Spend logs keep request metadata only; prompts and answers stay out of the DB.
+  disable_spend_logs: false
+  store_prompts_in_spend_logs: false
+
+litellm_settings:
+  # The reasoning policy, and the per-customer tokens-per-day limit (a budget's tpd_limit).
+  callbacks: ["tars_hooks.proxy_handler_instance", "tars_hooks.daily_token_limit_instance"]
+  # Surface unsupported parameters as errors instead of silently dropping them.
+  drop_params: false
+  request_timeout: 1800
+  turn_off_message_logging: true
+
+router_settings:
+  num_retries: 1
+  # Table tasks run up to ~29 min; anything shorter cuts them off mid-run.
+  timeout: 1800
+  allowed_fails: 3
+  cooldown_time: 30
