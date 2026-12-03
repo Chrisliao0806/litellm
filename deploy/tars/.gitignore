@@ -1,0 +1,2 @@
+# The repository root ignores every config.yaml; this one is the gateway's deployed config.
+!config.yaml
