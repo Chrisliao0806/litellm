@@ -20,6 +20,9 @@ litellm_settings:
   drop_params: false
   request_timeout: 1800
   turn_off_message_logging: true
+  # A spent budget answers 429 like every other limit. LiteLLM's default, 422, is one that
+  # LangChain JS keeps retrying and pwc_tars does not recognize as a used-up quota.
+  budget_exceeded_status_code: 429
 
 router_settings:
   num_retries: 1

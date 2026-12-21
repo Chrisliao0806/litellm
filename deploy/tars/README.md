@@ -105,10 +105,13 @@ OpenAI 路徑沒帶 header 時讀 `reasoning_effort` / `reasoning.effort`。hook
 | 設定 | 放在哪裡 | 超過時 |
 |---|---|---|
 | 可用模型 | customer 的 `models` | 403 `customer_model_access_denied` |
-| 金額預算 | customer 的 `max_budget`，或它的 budget（`budget_id`）的 `max_budget` ＋ `budget_duration`（如 `1d`） | 422 `budget_exceeded` |
+| 金額預算 | customer 的 `max_budget`，或它的 budget（`budget_id`）的 `max_budget` ＋ `budget_duration`（如 `1d`） | 429 `budget_exceeded` |
 | 每分鐘 token、請求數 | budget 的 `tpm_limit`、`rpm_limit` | 429 |
 | **每日 token** | budget 的 `tpd_limit` | 429，訊息含用量與重置時間，header `retry-after` |
 | 沒登記的使用者的預設預算 | virtual key 的 `metadata.end_user_budget_id` | 同上，各人各自計算 |
+
+金額超額回 429 是 `config.yaml` 的 `budget_exceeded_status_code` 設的。LiteLLM 預設回 422，LangChain JS 會把它當成
+可重試的錯誤（LibreChat 的 OpenAI 端點要重試 18 次、約 99 秒才顯示錯誤），pwc_tars 也認不出是額度用盡。
 
 每日 token 上限是這個閘道補上的：LiteLLM 會存 `tpd_limit` 並帶在每個請求上，但只有批次 API 會檢查它。
 `DailyTokenLimitHook` 在一般呼叫（chat、responses、messages、generateContent、embedding…）前檢查：
@@ -169,7 +172,7 @@ cd deploy/tars && python -m pytest
 
    ```bash
    conda create -n tars-litellm python=3.13 -y && conda activate tars-litellm
-   pip install 'litellm[proxy,extra-proxy]==1.110.4'
+   pip install 'litellm[proxy,extra-proxy]==1.110.4' 'prisma==0.11.0'
    prisma generate --schema "$(python -c "import litellm,os;print(os.path.join(os.path.dirname(litellm.__file__),'proxy','schema.prisma'))")"
    ```
 

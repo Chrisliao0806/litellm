@@ -49,7 +49,7 @@ def _litellm_surface() -> list[str]:
         problems.append("litellm.proxy.proxy_server.llm_router is gone (the hook finds deployments through it)")
     if not (hasattr(Router, "registry") or hasattr(Router, "get_model_list")):
         problems.append("Router has neither registry() nor get_model_list()")
-    return problems + _daily_limit_surface()
+    return problems + _daily_limit_surface() + _budget_status()
 
 
 def _daily_limit_surface() -> list[str]:
@@ -98,6 +98,19 @@ def _daily_limit_surface() -> list[str]:
         if table and column not in table:
             problems.append(f"LiteLLM_DailyEndUserSpend.{column} is gone")
     return problems
+
+
+def _budget_status() -> list[str]:
+    """A spent budget must answer with the status config.yaml sets, or callers keep retrying it."""
+    from unittest.mock import patch
+
+    import litellm
+
+    if not hasattr(litellm, "budget_exceeded_status_code"):
+        return ["litellm.budget_exceeded_status_code is gone (config.yaml sets the over-budget status through it)"]
+    with patch.object(litellm, "budget_exceeded_status_code", 429):
+        status = litellm.BudgetExceededError(current_cost=1.0, max_budget=1.0).status_code
+    return [] if status == 429 else [f"a spent budget answers {status}, not the configured 429"]
 
 
 def _rewrites() -> list[str]:
