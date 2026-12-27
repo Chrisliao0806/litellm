@@ -64,6 +64,7 @@ virtual key，不負責它的部署與啟動。
   | `thinking` | 閘道（本目錄的 hook） | 思考強度規則，見下方「思考強度」 |
   | `display_name`、`description` | 呼叫端 | 選單顯示名稱與描述 |
   | `enabled` | 呼叫端 | `false` 時呼叫端不列出此模型（LiteLLM 仍保留） |
+  | `default` | 呼叫端 | `true` 的模型是新對話與新增 Agent 先選好的預設模型。只取一個，且必須啟用中、能對話、access group 有 `all-users`；TARS 模型管理頁的星號寫的就是這個欄位（沒有 `tars` 區塊的模型會因此多出區塊，開始受思考規則控管） |
   | 其他鍵（`tools_api`、`supports_temperature`、`embedding_dims`…） | 呼叫端 | 各呼叫端自己的模型設定，閘道不讀 |
 
   **有 `tars` 區塊（即使是 `{}`）的模型才受思考規則控管**；沒有的模型 hook 不處理，呼叫端送什麼就是什麼。
@@ -128,6 +129,41 @@ LiteLLM 會自動建立它的 customer 紀錄。
 
 用一把共用 virtual key 加 customer header 時，單一請求無法歸到 team：群組層級的設定要由呼叫端展開到每位
 成員的 customer（共用同一個 budget 是每人各自計算，不是共用一個池），或改成每個群組發一把 key。
+
+## 用呼叫端的帳號登入 Admin UI
+
+Admin UI 可以改用呼叫端的帳號登入（LiteLLM 的通用 OIDC 登入），不必另外發帳密。呼叫端要提供授權頁、token 與
+userinfo 三個位址，並**事先把它的使用者與群組建成 LiteLLM 的使用者與 team**（`/user/new`、`/team/new`、
+`/team/member_add`，使用者 id 與 userinfo 的 `sub` 相同）。TARS 兩端都已內建：LibreChat 是登入來源
+（`/litellm/sign-in`、`/api/tars/litellm/token`、`/api/tars/litellm/userinfo`），pwc_tars 每 5 分鐘同步人員與群組
+（`apps/services/litellm_gateway/accounts.py`，需要 sys_config `KEY_LITELLM_ADMIN_KEY`）。
+
+在 `.env` 設定（範例見 `.env.example`），重啟後登入頁會出現 SSO 登入：
+
+| 變數 | 值 |
+|---|---|
+| `PROXY_BASE_URL` | 瀏覽器連到閘道的位址（如 `https://llm.example.com`）；登入後導回 `<PROXY_BASE_URL>/sso/callback` |
+| `GENERIC_CLIENT_ID` | 與 LibreChat `tars.litellm.signIn.clientId` 相同（預設 `tars-llm`） |
+| `GENERIC_CLIENT_SECRET` | 與 LibreChat 的 `TARS_LITELLM_SSO_SECRET` 相同，至少 32 字元（`openssl rand -hex 32`） |
+| `GENERIC_AUTHORIZATION_ENDPOINT` | `<LibreChat 對外位址>/litellm/sign-in`（瀏覽器開的頁面） |
+| `GENERIC_TOKEN_ENDPOINT` | `<閘道連得到的 LibreChat 位址>/api/tars/litellm/token` |
+| `GENERIC_USERINFO_ENDPOINT` | `<閘道連得到的 LibreChat 位址>/api/tars/litellm/userinfo` |
+| `GENERIC_USER_ID_ATTRIBUTE` | `sub`（呼叫端的使用者 id） |
+| `GENERIC_USER_DISPLAY_NAME_ATTRIBUTE` | `name` |
+| `GENERIC_USER_EMAIL_ATTRIBUTE` | `email` |
+| `AUTO_REDIRECT_UI_LOGIN_TO_SSO` | `true`：登入頁直接轉到 SSO，不顯示帳密表單（選填） |
+
+登入只認人，不帶角色與群組：一個人是管理員還是只能檢視、屬於哪些 team，都以同步寫進 LiteLLM 的資料為準
+（pwc_tars 的管理員是 `proxy_admin`，其他人是 `internal_user_viewer`，不能自己發 key：自己發的 key 不受 customer
+的模型權限與額度限制）。team 的 `models` 是該群組的 access group（`all-users`、`group:<群組名稱>`），只對掛在
+team 下的 key 生效；經共用 key 加 customer header 進來的呼叫仍以上一節的 customer 設定為準。
+
+- **登入前使用者必須已存在。** 官方免費版在登入當下最多只會自動建立 5 位使用者，之後回 403
+  `SSO for more than 5 users requires a LiteLLM Enterprise license`；已存在的使用者不受這個限制，所以靠同步
+  先建好。剛在呼叫端新增的帳號要等下一次同步（最多 5 分鐘）才能登入。
+- `UI_USERNAME`／`UI_PASSWORD` 仍可登入（登入頁的帳密表單，或 `/fallback/login`），呼叫端連不上時用它。設了
+  `AUTO_REDIRECT_UI_LOGIN_TO_SSO=true` 後登入頁不再顯示帳密表單，只剩 `/fallback/login`。
+- 指派 team 管理員、SCIM 是企業版功能，同步不會用到。
 
 ## 建置映像
 
@@ -206,7 +242,7 @@ cd deploy/tars && python -m pytest
    - `LITELLM_MASTER_KEY`、`LITELLM_SALT_KEY`：各自 `openssl rand -hex 32` 後前面加 `sk-`。
      **`LITELLM_SALT_KEY` 一旦設定就不能改**，否則存在資料庫裡的供應商金鑰全部解不開
    - `DATABASE_URL`
-   - Admin UI 登入：`UI_USERNAME`、`UI_PASSWORD`。官方免費版的 SSO 最多 5 位使用者，超過需授權。
+   - Admin UI 登入：`UI_USERNAME`、`UI_PASSWORD`；要改用呼叫端的帳號登入，見「用呼叫端的帳號登入 Admin UI」。
 
 3. 啟動：`docker compose up -d`，確認 `curl http://<host>:4000/health/readiness` 回 200。
 
