@@ -25,4 +25,10 @@ export LITELLM_FAVICON_URL="${LITELLM_FAVICON_URL:-${PWD}/assets/favicon.ico}"
 
 python rebrand.py || echo "⚠ rebrand.py 失敗，Admin UI 會顯示 LiteLLM（多半是 LiteLLM 升級後 UI 結構變了，建置映像時也會失敗）" >&2
 
-exec litellm --config config.yaml --port "${LITELLM_PORT:-4000}" --num_workers "${LITELLM_NUM_WORKERS:-1}" "$@"
+# LiteLLM 讀到 database_url: os.environ/… 時會把「工作目錄的上兩層」放到 sys.path 最前面。從本目錄啟動，
+# 上兩層就是這個 fork 的原始碼，多 worker 時每個 worker 會改載入它（沒有編譯過的 rust 模組）而起不來。
+# 所以改從 hooks/ 啟動（上兩層是 deploy/，沒有 litellm 套件），設定檔與 PYTHONPATH 用絕對路徑。
+here="${PWD}"
+export PYTHONPATH="${here}/hooks"
+cd hooks
+exec litellm --config "${here}/config.yaml" --port "${LITELLM_PORT:-4000}" --num_workers "${LITELLM_NUM_WORKERS:-1}" "$@"
